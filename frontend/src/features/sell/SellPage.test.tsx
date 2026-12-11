@@ -40,6 +40,7 @@ function mockSell(handler?: (url: string, init: RequestInit) => Response | Promi
     if (url === '/api/cash-day') return Promise.resolve(json({ date: summary.date, openingFloat: null }));
     if (url === '/api/stores') return Promise.resolve(json(STORE_LIST));
     if (url === '/api/pricing-rules') return Promise.resolve(json(STORE_PRICING));
+    if (url === '/api/promotions') return Promise.resolve(json({ storeId: 1, promotions: [] }));
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -192,6 +193,79 @@ describe('SellPage', () => {
     expect(screen.getByLabelText('ส่วนลด')).toHaveValue('7');
   });
 
+  describe('with a promotion in force', () => {
+    const promotion = {
+      id: 7, name: 'ระบายของ', kind: 'price', productIds: [1], quantity: 1, price: 49, oneDay: false, activeOn: null,
+      startTime: null, endTime: null, active: true, soldQty: 0, discountTotal: 0,
+    };
+    const withPromotions = (...promotions: unknown[]) => mockSell((url, init) => {
+      if (url === '/api/promotions') return json({ storeId: 1, promotions });
+      if (url === '/api/orders' && init.method === 'POST') return json({ orderNumber: 'P1', subtotal: 138, discount: 40, vat: 0, total: 98, paymentMethod: 'cash' });
+      return undefined;
+    });
+
+    it('shows the price on the menu, takes it off the total, and reports it with the sale', async () => {
+      const fetchMock = withPromotions(promotion); await renderSell();
+      const card = screen.getByRole('button', { name: 'เพิ่ม Original ลงตะกร้า' });
+      await within(card).findByText('ลดราคา');
+      expect(card).toHaveTextContent('฿49.00');
+      add('Original', 2);
+      expect(screen.getByLabelText('ส่วนลด')).toHaveValue('40');
+      expect(screen.getByText(/โปร ระบายของ/)).toHaveTextContent('2 ชิ้น ลด ฿40.00');
+      fireEvent.click(screen.getByRole('button', { name: 'เงินสด' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Exact' }));
+      fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับเงิน' }));
+      await screen.findByText(/บันทึกออเดอร์ #P1/);
+      const sent = fetchMock.mock.calls.find(([url, init]) => String(url) === '/api/orders' && init?.method === 'POST');
+      expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({ discount: 40, promotions: [{ promotionId: 7, quantity: 2, discount: 40 }] });
+    });
+
+    it('charges full price for one that is off, over, or from another day', async () => {
+      withPromotions(
+        { ...promotion, active: false },
+        { ...promotion, id: 8, oneDay: true, activeOn: '2020-01-01' },
+        { ...promotion, id: 9, endTime: '00:00' },
+      );
+      await renderSell(); add('Original', 2);
+      await screen.findByText('฿350.00');
+      expect(screen.getByLabelText('ส่วนลด')).toHaveValue('0');
+      expect(screen.queryByText('ลดราคา')).not.toBeInTheDocument();
+    });
+
+    it('does not change the amount while the customer is paying', async () => {
+      // The first answer is still on its way when the payment opens.
+      let answer: (response: Response) => void = () => {};
+      const late = new Promise<Response>((resolve) => { answer = resolve; });
+      let asked = 0;
+      mockSell((url) => {
+        if (url !== '/api/promotions') return undefined;
+        asked += 1;
+        return asked === 1 ? late : json({ storeId: 1, promotions: [promotion] });
+      });
+      await renderSell(); add('Original', 2);
+      fireEvent.click(screen.getByRole('button', { name: 'เงินสด' }));
+      const modal = await screen.findByRole('dialog', { name: 'รับชำระเงินสด' });
+      answer(json({ storeId: 1, promotions: [promotion] }));
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      expect(modal).toHaveTextContent('฿138.00');
+      expect(screen.getByLabelText('ส่วนลด')).toHaveValue('0');
+      // It catches up as soon as the payment is abandoned.
+      fireEvent.click(within(modal).getByRole('button', { name: 'ยกเลิก' }));
+      await within(screen.getByRole('button', { name: 'เพิ่ม Original ลงตะกร้า' })).findByText('ลดราคา');
+      expect(screen.getByLabelText('ส่วนลด')).toHaveValue('40');
+    });
+
+    it('still sells at the promotion price when the server cannot be asked', async () => {
+      const { savePromotions } = await import('../../offline/promotions');
+      await savePromotions(1, [promotion as never]);
+      mockSell((url) => (url === '/api/promotions' ? json({ error: 'x' }, 500) : undefined));
+      await renderSell();
+      await within(screen.getByRole('button', { name: 'เพิ่ม Original ลงตะกร้า' })).findByText('ลดราคา');
+      add('Original');
+      expect(screen.getByLabelText('ส่วนลด')).toHaveValue('20');
+    });
+  });
+
   it('loads and collapses daily metrics from the read-only summary endpoint', async () => {
     const fetchMock = mockSell(); await renderSell();
     expect(await screen.findByText('฿350.00')).toBeInTheDocument();
@@ -231,6 +305,7 @@ describe('SellPage', () => {
       if (url === '/api/cash-day') return Promise.resolve(json({ date: summary.date, openingFloat: null }));
       if (url === '/api/stores') return Promise.resolve(json(STORE_LIST));
       if (url === '/api/pricing-rules') return Promise.resolve(json(STORE_PRICING));
+      if (url === '/api/promotions') return Promise.resolve(json({ storeId: 1, promotions: [] }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);

@@ -70,6 +70,7 @@ function mockCheckout(handler?: Handler) {
     if (url === '/api/orders' && init.method === 'POST') return Promise.resolve(json(order));
     if (url === '/api/stores') return Promise.resolve(json(STORE_LIST));
     if (url === '/api/pricing-rules') return Promise.resolve(json(STORE_PRICING));
+    if (url === '/api/promotions') return Promise.resolve(json({ storeId: 1, promotions: [] }));
     // Provisioned for the selling store as soon as the shell knows which one it
     // is, so it can land in the middle of any of these cases.
     if (url === '/api/offline-payment-config') return Promise.resolve(json({
@@ -827,6 +828,7 @@ describe('Sell checkout', () => {
       if (url === '/api/orders' && init.method === 'POST') return Promise.resolve(++posts === 1 ? json({ error: 'หมดอายุ' }, 401) : json(order));
       if (url === '/api/stores') return Promise.resolve(json(STORE_LIST));
       if (url === '/api/pricing-rules') return Promise.resolve(json(STORE_PRICING));
+      if (url === '/api/promotions') return Promise.resolve(json({ storeId: 1, promotions: [] }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -856,6 +858,7 @@ describe('Sell checkout', () => {
       if (url === '/api/auth/login') return Promise.resolve(json({ authenticated: true }));
       if (url === '/api/stores') return Promise.resolve(json(STORE_LIST));
       if (url === '/api/pricing-rules') return Promise.resolve(json(STORE_PRICING));
+      if (url === '/api/promotions') return Promise.resolve(json({ storeId: 1, promotions: [] }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);

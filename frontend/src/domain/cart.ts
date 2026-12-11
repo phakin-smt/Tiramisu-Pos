@@ -1,6 +1,7 @@
-import { calculateTotals, type PricingRules } from './promotion';
-import type { CartItem, CartTotals, DiscountState, Product } from '../types/domain';
+import { calculateTotals, type PricedTotals, type PricingRules } from './promotion';
+import type { CartItem, DiscountState, Product } from '../types/domain';
 import type { CustomerType } from '../types/checkout';
+import type { PromotionRule } from '../types/promotions';
 
 export interface CartReconciliation {
   cart: CartItem[];
@@ -108,13 +109,14 @@ export function calculateCartTotals(
   discountState: DiscountState | undefined,
   customerType: CustomerType | undefined,
   rules: PricingRules,
-): CartTotals {
+  promotions: readonly PromotionRule[] = [],
+): PricedTotals {
   const lines = cart.flatMap((item) => {
     const product = products.find((candidate) => candidate.id === item.productId);
     return product
-      ? [{ unitPrice: product.price, quantity: item.qty, giveawayQuantity: item.giveawayQty, category: product.category }]
+      ? [{ productId: product.id, unitPrice: product.price, quantity: item.qty, giveawayQuantity: item.giveawayQty, category: product.category }]
       : [];
   });
 
-  return calculateTotals(lines, discountState, customerType, rules);
+  return calculateTotals(lines, discountState, customerType, rules, promotions);
 }

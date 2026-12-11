@@ -15,6 +15,7 @@ import { useConnectivity } from '../../connectivity/ConnectivityContext';
 import { useOfflineAuthorization } from '../../offline/useOfflineAuthorization';
 import { refreshOfflineAuthorization, revokeOfflineAuthorization } from '../../offline/offlineAuthorization';
 import { clearOfflinePaymentConfig } from '../../offline/paymentConfig';
+import { clearPromotions } from '../../offline/promotions';
 import { clearSelectedStore } from '../../offline/selectedStore';
 import {
   requestPersistentStorage,
@@ -141,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Revoked even when the server could not be reached, so signing out always
       // ends this device's ability to sell offline. Unsynced orders are kept —
       // they are recorded revenue, not credentials.
-      await Promise.allSettled([revokeOfflineAuthorization(), clearOfflinePaymentConfig(), clearSelectedStore()]);
+      await Promise.allSettled([revokeOfflineAuthorization(), clearOfflinePaymentConfig(), clearSelectedStore(), clearPromotions()]);
       setStoragePersistence('unknown');
       setState({ phase: 'unauthenticated', message: 'You have been logged out.' });
       setSubmitting(false);

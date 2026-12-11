@@ -12,6 +12,8 @@ export interface CartItem {
 }
 
 export interface PricingLine {
+  /** Which menu this is; promotions name the menus they cover. */
+  productId?: number;
   unitPrice: number;
   quantity: number;
   giveawayQuantity: number;

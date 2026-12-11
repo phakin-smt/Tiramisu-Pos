@@ -47,6 +47,7 @@ function mockResponses(...items: MockResponse[]) {
     const url = String(input);
     if (url === '/api/stores') return Promise.resolve(response({ body: STORE_LIST }));
     if (url === '/api/pricing-rules') return Promise.resolve(response({ body: STORE_PRICING }));
+    if (url === '/api/promotions') return Promise.resolve(response({ body: { storeId: 1, promotions: [] } }));
     if (url === '/api/offline-payment-config') return Promise.resolve(response({ body: PAYMENT_CONFIG }));
     const next = queue.shift();
     if (!next) return Promise.reject(new Error(`Unexpected request: ${url}`));
@@ -251,6 +252,7 @@ describe('authentication and application shell', () => {
       if (url === '/api/auth/logout') return Promise.resolve(response({ body: { authenticated: false, configured: true } }));
       if (url === '/api/stores') return Promise.resolve(response({ body: STORE_LIST }));
       if (url === '/api/pricing-rules') return Promise.resolve(response({ body: STORE_PRICING }));
+      if (url === '/api/promotions') return Promise.resolve(response({ body: { storeId: 1, promotions: [] } }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -271,6 +273,7 @@ describe('authentication and application shell', () => {
       if (url === '/api/cash-day') return Promise.resolve(response({ body: { date: '2026-08-17', openingFloat: null } }));
       if (url === '/api/stores') return Promise.resolve(response({ body: STORE_LIST }));
       if (url === '/api/pricing-rules') return Promise.resolve(response({ body: STORE_PRICING }));
+      if (url === '/api/promotions') return Promise.resolve(response({ body: { storeId: 1, promotions: [] } }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -294,6 +297,7 @@ describe('authentication and application shell', () => {
     ['ออเดอร์', 'ออเดอร์'],
     ['รายงาน', 'รายงาน'],
     ['วิเคราะห์', 'วิเคราะห์'],
+    ['โปรโมชั่น', 'โปรโมชั่น'],
     ['ตั้งค่า', 'ตั้งค่า'],
   ])('navigates to %s and exposes active state', async (linkName, heading) => {
     mockResponses({ body: { authenticated: true, configured: true } });

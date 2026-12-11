@@ -3,6 +3,7 @@ import hashlib
 import os
 import hmac
 import json
+import re
 import secrets
 import threading
 import time
@@ -582,6 +583,8 @@ def create_order():
    if giveaway_qty:
     execute(cursor,"INSERT INTO stock_movements (store_id,product_id,movement_type,quantity,reference_type,reference_id,note) VALUES (?,?,'stock_out',?,'giveaway',?,'แถมในออเดอร์')",(store,product['id'],-giveaway_qty,order_number))
   execute(cursor,'INSERT INTO payments (order_id,payment_method,paid_amount,change_amount,payment_reference) VALUES (?,?,?,0,?)',(order_id,payment,total,order_number))
+  for promotion_id,quantity,amount in order_promotions(cursor,store,payload.get('promotions'),discount):
+   execute(cursor,'INSERT INTO order_promotions (order_id,promotion_id,quantity,discount) VALUES (?,?,?,?)',(order_id,promotion_id,quantity,amount))
  return jsonify(orderNumber=order_number,subtotal=subtotal,discount=discount,vat=0,total=total,paymentMethod=payment,stockReview=bool(shortfalls),stockShortfalls=shortfalls)
 
 @app.post('/api/orders/<int:order_id>/cancel')
@@ -827,6 +830,148 @@ def cancel_stock_plan(plan_id):
   if plan['status']!='pending': return error('แผนนี้ถูกเติมสต็อกไปแล้ว ยกเลิกไม่ได้')
   execute(cursor,"UPDATE stock_plans SET status='cancelled' WHERE id=?",(plan_id,))
  return jsonify(id=plan_id,cancelled=True)
+
+# Promotions the shop sets up for itself. The till works out the discount, online
+# or off, so these endpoints only keep the list. The limits are mirrored in
+# frontend/src/domain/promotionForm.ts.
+PROMOTION_KINDS={'price','bundle'}
+PROMOTION_NAME_MAX=60
+PROMOTION_BUNDLE_MAX=20
+PROMOTION_PRICE_MAX=Decimal('1000000')
+PROMOTION_TIME=re.compile(r'([01]\d|2[0-3]):[0-5]\d')
+
+def promotion_payload(payload):
+ """Read a promotion form. Returns (data or None, error message or None)."""
+ name=str(payload.get('name') or '').strip()
+ if not name: return None,'กรุณาตั้งชื่อโปร'
+ if len(name)>PROMOTION_NAME_MAX: return None,'ชื่อโปรยาวเกิน {} ตัวอักษร'.format(PROMOTION_NAME_MAX)
+ kind=payload.get('kind')
+ if kind not in PROMOTION_KINDS: return None,'ประเภทโปรไม่ถูกต้อง'
+ product_ids=payload.get('productIds')
+ if not isinstance(product_ids,list) or not product_ids: return None,'เลือกเมนูอย่างน้อย 1 เมนู'
+ if any(isinstance(value,bool) or not isinstance(value,int) for value in product_ids): return None,'เมนูที่เลือกไม่ถูกต้อง'
+ raw_price=payload.get('price')
+ try: price=Decimal(str(raw_price)) if not isinstance(raw_price,bool) else None
+ except Exception: price=None
+ if price is None or not price.is_finite() or price>PROMOTION_PRICE_MAX: return None,'ราคาโปรไม่ถูกต้อง'
+ price=price.quantize(Decimal('0.01'))
+ if price<=0: return None,'ราคาโปรต้องมากกว่า 0'
+ quantity=1
+ if kind=='bundle':
+  quantity=payload.get('quantity')
+  if isinstance(quantity,bool) or not isinstance(quantity,int) or not 2<=quantity<=PROMOTION_BUNDLE_MAX: return None,'จำนวนชิ้นต้องอยู่ระหว่าง 2 ถึง {}'.format(PROMOTION_BUNDLE_MAX)
+ times=[]
+ for field in ('startTime','endTime'):
+  value=payload.get(field) or None
+  if value is not None and (not isinstance(value,str) or not PROMOTION_TIME.fullmatch(value)): return None,'เวลาของโปรไม่ถูกต้อง'
+  times.append(value)
+ if times[0] and times[1] and times[0]>=times[1]: return None,'เวลาเริ่มต้องมาก่อนเวลาสิ้นสุด'
+ if not isinstance(payload.get('oneDay'),bool): return None,'ระยะเวลาของโปรไม่ถูกต้อง'
+ return {'name':name,'kind':kind,'product_ids':sorted(set(product_ids)),'quantity':quantity,'price':number(price),'one_day':1 if payload['oneDay'] else 0,'start_time':times[0],'end_time':times[1]},None
+
+def promotion_is_on(row):
+ """Switched on, and not a one-day promotion left over from another day."""
+ return bool(row['is_active']) and (not row['one_day'] or (row['activated_on'] is not None and iso_date(row['activated_on'])==bangkok_today().isoformat()))
+
+def promotion_rows(cursor,store,promotion_id=None):
+ one=' AND p.id=?' if promotion_id is not None else ''; params=(store,) if promotion_id is None else (store,promotion_id)
+ found=execute(cursor,'SELECT p.id,p.name,p.kind,p.quantity,p.price,p.one_day,p.activated_on,p.start_time,p.end_time,p.is_active FROM promotions p WHERE p.store_id=? AND p.is_deleted=0'+one+' ORDER BY p.id DESC',params).fetchall()
+ links=execute(cursor,'SELECT pp.promotion_id,pp.product_id FROM promotion_products pp JOIN promotions p ON p.id=pp.promotion_id WHERE p.store_id=? AND p.is_deleted=0'+one+' ORDER BY pp.product_id',params).fetchall()
+ used=execute(cursor,"SELECT op.promotion_id,SUM(op.quantity) quantity,SUM(op.discount) discount FROM order_promotions op JOIN promotions p ON p.id=op.promotion_id JOIN orders o ON o.id=op.order_id WHERE p.store_id=? AND p.is_deleted=0"+one+" AND o.status='completed' GROUP BY op.promotion_id",params).fetchall()
+ products={}
+ for link in links: products.setdefault(link['promotion_id'],[]).append(link['product_id'])
+ totals={row['promotion_id']:row for row in used}
+ result=[]
+ for row in found:
+  total=totals.get(row['id']); on=promotion_is_on(row)
+  result.append({'id':row['id'],'name':row['name'],'kind':row['kind'],'productIds':products.get(row['id'],[]),'quantity':row['quantity'],'price':number(row['price']),'oneDay':bool(row['one_day']),'activeOn':iso_date(row['activated_on']) if on and row['one_day'] else None,'startTime':row['start_time'],'endTime':row['end_time'],'active':on,'soldQty':total['quantity'] if total else 0,'discountTotal':number(total['discount']) if total else 0})
+ return result
+
+def owned_promotion(cursor,promotion_id):
+ return execute(cursor,'SELECT id,one_day,activated_on,is_active FROM promotions WHERE id=? AND store_id=? AND is_deleted=0',(promotion_id,current_store())).fetchone()
+
+def link_promotion_products(cursor,promotion_id,product_ids):
+ execute(cursor,'DELETE FROM promotion_products WHERE promotion_id=?',(promotion_id,))
+ for product_id in product_ids: execute(cursor,'INSERT INTO promotion_products (promotion_id,product_id) VALUES (?,?)',(promotion_id,product_id))
+
+def unknown_products(cursor,product_ids):
+ known={row['id'] for row in execute(cursor,'SELECT id FROM products WHERE store_id=?',(current_store(),)).fetchall()}
+ return [product_id for product_id in product_ids if product_id not in known]
+
+def order_promotions(cursor,store,raw,discount):
+ """Which promotions made up an order's discount, as (id, pieces, baht) rows.
+
+ Only the report reads these, so anything that does not add up is left out
+ rather than refused: a sale that was already paid for must still be recorded.
+ """
+ found={}
+ for entry in raw if isinstance(raw,list) else []:
+  if not isinstance(entry,dict): continue
+  promotion_id,quantity,amount=entry.get('promotionId'),entry.get('quantity'),entry.get('discount')
+  if any(isinstance(value,bool) for value in (promotion_id,quantity,amount)): continue
+  if not isinstance(promotion_id,int) or not 0<promotion_id<2**31 or promotion_id in found: continue
+  if not isinstance(quantity,int) or not 0<quantity<2**31: continue
+  if not isinstance(amount,(int,float)) or not 0<=amount<=1e9: continue
+  if not execute(cursor,'SELECT id FROM promotions WHERE id=? AND store_id=?',(promotion_id,store)).fetchone(): continue
+  found[promotion_id]=(promotion_id,quantity,round(float(amount),2))
+ if sum(row[2] for row in found.values())>discount+0.005: return []
+ return list(found.values())
+
+@app.get('/api/promotions')
+def list_promotions():
+ connection=connect_db()
+ try: found=promotion_rows(connection.cursor(),current_store())
+ finally: connection.close()
+ return jsonify(storeId=current_store(),promotions=found)
+
+@app.post('/api/promotions')
+def create_promotion():
+ payload=request.get_json(silent=True) or {}
+ data,problem=promotion_payload(payload)
+ if problem: return error(problem)
+ if not isinstance(payload.get('active',False),bool): return error('สถานะโปรไม่ถูกต้อง')
+ active=payload.get('active',False); store=current_store()
+ with transaction() as (_,cursor):
+  if unknown_products(cursor,data['product_ids']): return error('ไม่พบเมนูที่เลือก',404)
+  query='INSERT INTO promotions (store_id,name,kind,quantity,price,one_day,activated_on,start_time,end_time,is_active) VALUES (?,?,?,?,?,?,?,?,?,?)'+(' RETURNING id' if is_postgres() else '')
+  result=execute(cursor,query,(store,data['name'],data['kind'],data['quantity'],data['price'],data['one_day'],bangkok_today().isoformat() if active else None,data['start_time'],data['end_time'],1 if active else 0))
+  promotion_id=result.fetchone()['id'] if is_postgres() else cursor.lastrowid
+  link_promotion_products(cursor,promotion_id,data['product_ids'])
+  saved=promotion_rows(cursor,store,promotion_id)[0]
+ return jsonify(saved)
+
+@app.put('/api/promotions/<int:promotion_id>')
+def update_promotion(promotion_id):
+ data,problem=promotion_payload(request.get_json(silent=True) or {})
+ if problem: return error(problem)
+ with transaction() as (_,cursor):
+  existing=owned_promotion(cursor,promotion_id)
+  if not existing: return error('ไม่พบโปรนี้',404)
+  if unknown_products(cursor,data['product_ids']): return error('ไม่พบเมนูที่เลือก',404)
+  # One that ran out on its own day stays off. Otherwise changing it to "until
+  # switched off" would quietly start it again.
+  on=promotion_is_on(existing)
+  execute(cursor,'UPDATE promotions SET name=?,kind=?,quantity=?,price=?,one_day=?,activated_on=?,start_time=?,end_time=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',(data['name'],data['kind'],data['quantity'],data['price'],data['one_day'],bangkok_today().isoformat() if on else None,data['start_time'],data['end_time'],1 if on else 0,promotion_id))
+  link_promotion_products(cursor,promotion_id,data['product_ids'])
+  saved=promotion_rows(cursor,current_store(),promotion_id)[0]
+ return jsonify(saved)
+
+@app.patch('/api/promotions/<int:promotion_id>/active')
+def update_promotion_active(promotion_id):
+ active=(request.get_json(silent=True) or {}).get('active')
+ if not isinstance(active,bool): return error('สถานะโปรไม่ถูกต้อง')
+ with transaction() as (_,cursor):
+  if not owned_promotion(cursor,promotion_id): return error('ไม่พบโปรนี้',404)
+  execute(cursor,'UPDATE promotions SET is_active=?,activated_on=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',(1 if active else 0,bangkok_today().isoformat() if active else None,promotion_id))
+  saved=promotion_rows(cursor,current_store(),promotion_id)[0]
+ return jsonify(saved)
+
+@app.delete('/api/promotions/<int:promotion_id>')
+def delete_promotion(promotion_id):
+ with transaction() as (_,cursor):
+  if not owned_promotion(cursor,promotion_id): return error('ไม่พบโปรนี้',404)
+  execute(cursor,'UPDATE promotions SET is_active=0,is_deleted=1,updated_at=CURRENT_TIMESTAMP WHERE id=?',(promotion_id,))
+ return jsonify(id=promotion_id,deleted=True)
 
 @app.get('/api/reports/close-day')
 def close_day():

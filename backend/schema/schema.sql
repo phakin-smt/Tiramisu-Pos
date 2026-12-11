@@ -174,6 +174,46 @@ CREATE TABLE IF NOT EXISTS store_payment_qr (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Promotions a shop sets up for itself, usually to clear stock. 'price' sells
+-- the chosen menus at one price each; 'bundle' sells any `quantity` of them for
+-- `price` together. Never really deleted, because orders name the promotion that
+-- discounted them: is_deleted only takes it off the list.
+CREATE TABLE IF NOT EXISTS promotions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    store_id INTEGER NOT NULL REFERENCES stores(id),
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('price', 'bundle')),
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1),
+    price REAL NOT NULL CHECK (price > 0),
+    -- A one-day promotion only counts on the day it was switched on, so it ends
+    -- by itself and can be switched on again another day.
+    one_day INTEGER NOT NULL DEFAULT 1 CHECK (one_day IN (0, 1)),
+    activated_on TEXT,
+    -- 'HH:MM' shop time, or NULL for no limit at that end.
+    start_time TEXT,
+    end_time TEXT,
+    is_active INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0, 1)),
+    is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS promotion_products (
+    promotion_id INTEGER NOT NULL REFERENCES promotions(id) ON DELETE CASCADE,
+    product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+    PRIMARY KEY (promotion_id, product_id)
+);
+
+-- How much of an order's discount each promotion gave. For reporting only: the
+-- money an order took is orders.discount and orders.total.
+CREATE TABLE IF NOT EXISTS order_promotions (
+    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    promotion_id INTEGER NOT NULL REFERENCES promotions(id),
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    discount REAL NOT NULL CHECK (discount >= 0),
+    PRIMARY KEY (order_id, promotion_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_products_category ON products(category);
 CREATE INDEX IF NOT EXISTS idx_stock_plans_date ON stock_plans(plan_date);
 CREATE INDEX IF NOT EXISTS idx_products_sku ON products(sku);
