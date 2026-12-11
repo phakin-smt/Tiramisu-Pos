@@ -29,13 +29,13 @@ function swipe(target: Element, startX: number, startY: number, endX: number, en
 describe('tablet swipe navigation', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it('moves through all six routes without wrapping at either boundary', () => {
+  it('moves through every route without wrapping at either boundary', () => {
     tablet();
     render(<MemoryRouter initialEntries={['/sell']}><Harness /></MemoryRouter>);
     const surface = screen.getByTestId('surface');
     swipe(surface, 100, 100, 220, 100);
     expect(screen.getByTestId('route')).toHaveTextContent('/sell');
-    for (const route of ['/stock', '/orders', '/reports', '/analytics', '/settings']) {
+    for (const route of ['/stock', '/orders', '/reports', '/analytics', '/promotions', '/settings']) {
       swipe(surface, 220, 100, 100, 100);
       expect(screen.getByTestId('route')).toHaveTextContent(route);
     }

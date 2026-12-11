@@ -83,6 +83,25 @@ CREATE TABLE IF NOT EXISTS store_payment_qr (
  checksum TEXT NOT NULL, data BYTEA NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Promotions a shop sets up for itself. See schema.sql for what each column means.
+CREATE TABLE IF NOT EXISTS promotions (
+ id BIGSERIAL PRIMARY KEY, store_id BIGINT NOT NULL REFERENCES stores(id), name TEXT NOT NULL,
+ kind TEXT NOT NULL CHECK (kind IN ('price','bundle')),
+ quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 1), price NUMERIC(12,2) NOT NULL CHECK (price > 0),
+ one_day INTEGER NOT NULL DEFAULT 1 CHECK (one_day IN (0,1)), activated_on DATE, start_time TEXT, end_time TEXT,
+ is_active INTEGER NOT NULL DEFAULT 0 CHECK (is_active IN (0,1)), is_deleted INTEGER NOT NULL DEFAULT 0 CHECK (is_deleted IN (0,1)),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS promotion_products (
+ promotion_id BIGINT NOT NULL REFERENCES promotions(id) ON DELETE CASCADE,
+ product_id BIGINT NOT NULL REFERENCES products(id) ON DELETE CASCADE, PRIMARY KEY (promotion_id, product_id)
+);
+CREATE TABLE IF NOT EXISTS order_promotions (
+ order_id BIGINT NOT NULL REFERENCES orders(id) ON DELETE CASCADE, promotion_id BIGINT NOT NULL REFERENCES promotions(id),
+ quantity INTEGER NOT NULL CHECK (quantity > 0), discount NUMERIC(12,2) NOT NULL CHECK (discount >= 0),
+ PRIMARY KEY (order_id, promotion_id)
+);
+
 -- Everything past this point brings a database created before multi-store
 -- support up to the definitions above. Each statement is idempotent, because
 -- init_schema() runs this file on every start.

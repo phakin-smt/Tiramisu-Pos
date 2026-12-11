@@ -45,7 +45,7 @@ export default defineConfig({
     },
     {
       name: 'desktop-chromium',
-      testMatch: /desktop\.spec\.ts/,
+      testMatch: /(desktop|promotions)\.spec\.ts/,
       use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
     },
     {

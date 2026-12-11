@@ -1,6 +1,8 @@
+import { priceAutomatically } from './automaticPricing';
 import { clamp } from './money';
 import type { CartTotals, DiscountState, PricingLine } from '../types/domain';
 import type { CustomerType } from '../types/checkout';
+import type { AppliedPromotion, PromotionRule } from '../types/promotions';
 
 /** Buy `quantity` items priced at `unitPrice`, pay `price` for the set. */
 export interface BundleRule {
@@ -58,46 +60,43 @@ export function paidQuantity(line: PricingLine): number {
   return line.quantity - line.giveawayQuantity;
 }
 
+export interface PricedTotals extends CartTotals {
+  /** What the store's own standing bundle took off, apart from any promotion. */
+  bundleDiscount: number;
+  /** The promotions that made up the discount; none once it is typed by hand. */
+  promotions: AppliedPromotion[];
+}
+
 export function calculateTotals(
   lines: readonly PricingLine[],
   discountState: DiscountState = automaticDiscountState,
   customerType: CustomerType = 'walkin',
   rules: PricingRules = PROMTTAK_PRICING_RULES,
-): CartTotals {
+  promotions: readonly PromotionRule[] = [],
+): PricedTotals {
   const subtotal = lines.reduce(
     (sum, line) => sum + line.unitPrice * paidQuantity(line),
     0,
   );
-  // The bundle deliberately keys on unit price, not category: any item at the
-  // trigger price counts towards a set.
-  const eligibleQuantity = rules.bundle === null ? 0 : lines.reduce(
-    (sum, line) =>
-      line.unitPrice === rules.bundle!.unitPrice ? sum + paidQuantity(line) : sum,
-    0,
-  );
-  const storeQuantity = rules.wholesale === null ? 0 : lines.reduce(
-    (sum, line) =>
-      line.category === rules.wholesale!.category ? sum + paidQuantity(line) : sum,
-    0,
-  );
-  // A shop customer is on wholesale pricing, so the per-piece rate replaces the
-  // bundle promotion rather than stacking with it.
-  const store = customerType === 'store';
-  const bundleDiscount = rules.bundle === null
-    ? 0
-    : rules.bundle.unitPrice * rules.bundle.quantity - rules.bundle.price;
-  const bundleSets = store || rules.bundle === null
-    ? 0
-    : Math.floor(eligibleQuantity / rules.bundle.quantity);
-  const storeDiscount = store && rules.wholesale !== null
-    ? storeQuantity * rules.wholesale.discountPerItem
-    : 0;
-  const autoDiscount = store ? storeDiscount : bundleSets * bundleDiscount;
+  const automatic = priceAutomatically(lines, customerType, rules, promotions);
+  const { bundleSets, bundleDiscount } = automatic;
+  const storeDiscount = automatic.wholesaleDiscount;
+  const autoDiscount = roundBaht(automatic.promotions.reduce(
+    (sum, promotion) => sum + promotion.discount,
+    bundleDiscount + storeDiscount,
+  ));
   const requestedDiscount = discountState.manual ? discountState.value : autoDiscount;
   const normalizedDiscount = requestedDiscount || 0;
   const discount = clamp(normalizedDiscount, 0, subtotal);
   const vat = 0;
   const grandTotal = subtotal - discount + vat;
 
-  return { subtotal, bundleSets, storeDiscount, autoDiscount, discount, vat, grandTotal };
+  return {
+    subtotal, bundleSets, bundleDiscount, storeDiscount, autoDiscount, discount, vat, grandTotal,
+    promotions: discountState.manual ? [] : automatic.promotions,
+  };
+}
+
+function roundBaht(value: number): number {
+  return Math.round(value * 100) / 100;
 }

@@ -111,6 +111,19 @@ describe('offline order sync', () => {
     expect(payload).toMatchObject({ paymentMethod: 'transfer', customerType: 'member', discount: 5 });
   });
 
+  it('reports the promotions an offline sale was discounted by', async () => {
+    const promotions = [{ promotionId: 7, quantity: 1, discount: 20 }];
+    await seedSale('40009', '35', {
+      order: { items: [{ productId: 1, qty: 1, giveawayQty: 0 }], paymentMethod: 'cash', customerType: 'walkin', discount: 20, promotions },
+    });
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => accepted('202608210009'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await syncPendingOfflineOrders(1);
+
+    expect(bodyOf(fetchMock.mock.calls[0]).promotions).toEqual(promotions);
+  });
+
   it('reuses the stored idempotency key so a replay cannot duplicate the sale', async () => {
     await seedSale('40003', '35');
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => accepted('202608210003', { duplicate: true }));

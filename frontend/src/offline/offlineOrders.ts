@@ -5,13 +5,11 @@ import {
   OFFLINE_AUTHORIZATION_KEY,
   PRODUCT_SNAPSHOT_KEY,
   openPromttakPosDatabase,
-  type CatalogSnapshotMetadata,
-  type OfflineAuthorizationRecord,
-  type PricingRulesRecord,
   type OfflineOrder,
   type OfflineOrderItem,
   type OfflineStockMovement,
   type OfflineStockShortfall,
+  type PromttakPosDatabase,
 } from './database';
 import { OFFLINE_AUTHORIZATION_REQUIRED_MESSAGE } from './offlineAuthorization';
 
@@ -88,7 +86,7 @@ export function createOfflineOrderIdentity(now = new Date()): OfflineOrderIdenti
   };
 }
 
-function authorizationValid(value: CatalogSnapshotMetadata | OfflineAuthorizationRecord | PricingRulesRecord | undefined, at: string) {
+function authorizationValid(value: PromttakPosDatabase['metadata']['value'] | undefined, at: string) {
   return value?.key === OFFLINE_AUTHORIZATION_KEY && Date.parse(value.expiresAt) > Date.parse(at);
 }
 
@@ -184,6 +182,7 @@ export async function recordOfflineSale(input: OfflineSaleInput): Promise<Offlin
       subtotal: input.totals.subtotal,
       discount: input.totals.discount,
       total: input.totals.grandTotal,
+      ...(input.order.promotions?.length ? { promotions: input.order.promotions } : {}),
       status: 'completed',
       syncStatus: 'pending',
       ...(input.order.paymentMethod === 'cash'

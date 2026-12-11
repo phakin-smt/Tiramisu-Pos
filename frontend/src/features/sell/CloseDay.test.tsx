@@ -59,6 +59,7 @@ function mockCloseDay(handler?: FetchHandler) {
     if (url === '/api/orders' && init.method === 'POST') return Promise.resolve(json(order));
     if (url === '/api/stores') return Promise.resolve(json(STORE_LIST));
     if (url === '/api/pricing-rules') return Promise.resolve(json(STORE_PRICING));
+    if (url === '/api/promotions') return Promise.resolve(json({ storeId: 1, promotions: [] }));
     throw new Error(`Unexpected request: ${url}`);
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -154,6 +155,7 @@ describe('Sell close-day workflow', () => {
       if (url === '/api/reports/close-day') return Promise.resolve(json({ error: 'หมดอายุ' }, 401));
       if (url === '/api/stores') return Promise.resolve(json(STORE_LIST));
       if (url === '/api/pricing-rules') return Promise.resolve(json(STORE_PRICING));
+      if (url === '/api/promotions') return Promise.resolve(json({ storeId: 1, promotions: [] }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -223,6 +225,7 @@ describe('Sell close-day workflow', () => {
       if (url === '/api/reports/days') return Promise.resolve(json(openDays));
       if (url === '/api/stores') return Promise.resolve(json(STORE_LIST));
       if (url === '/api/pricing-rules') return Promise.resolve(json(STORE_PRICING));
+      if (url === '/api/promotions') return Promise.resolve(json({ storeId: 1, promotions: [] }));
       throw new Error(`Unexpected request: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);

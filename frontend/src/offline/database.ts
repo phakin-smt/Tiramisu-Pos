@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 
 import type { CatalogProduct } from '../types/products';
+import type { AppliedPromotion, Promotion } from '../types/promotions';
 
 // Deliberately still 'BaannoiPOS' after the rename to Promttak. This string is
 // the IndexedDB name on every till that has ever sold offline; changing it opens
@@ -14,6 +15,7 @@ export const CATALOG_METADATA_KEY = 'catalog';
 export const OFFLINE_AUTHORIZATION_KEY = 'offlineAuthorization';
 export const PROMPTPAY_CONFIG_KEY = 'promptpay';
 export const PRICING_RULES_KEY = 'pricingRules';
+export const PROMOTIONS_KEY = 'promotions';
 
 export interface ProductSnapshotRecord {
   key: typeof PRODUCT_SNAPSHOT_KEY;
@@ -51,6 +53,14 @@ export interface PricingRulesRecord {
   storeLogoUrl?: string | null;
   bundle: { unitPrice: number; quantity: number; price: number } | null;
   wholesale: { category: string; discountPerItem: number } | null;
+  savedAt: string;
+}
+
+/** The shop's own promotions. Another key in the metadata store, so no version bump either. */
+export interface PromotionsRecord {
+  key: typeof PROMOTIONS_KEY;
+  storeId: number;
+  promotions: Promotion[];
   savedAt: string;
 }
 
@@ -105,6 +115,8 @@ export interface OfflineOrder {
   subtotal: number;
   discount: number;
   total: number;
+  /** The promotions behind the discount, kept so a later sync reports them. */
+  promotions?: AppliedPromotion[];
   amountTendered?: number;
   changeAmount?: number;
   paymentConfirmation?: 'manual';
@@ -187,7 +199,7 @@ export interface PromttakPosDatabase extends DBSchema {
   };
   metadata: {
     key: string;
-    value: CatalogSnapshotMetadata | OfflineAuthorizationRecord | PricingRulesRecord;
+    value: CatalogSnapshotMetadata | OfflineAuthorizationRecord | PricingRulesRecord | PromotionsRecord;
   };
   offlineOrders: {
     key: string;

@@ -43,6 +43,7 @@ function buildReplayPayload(
     paymentMethod: order.paymentMethod,
     customerType: order.customerType,
     discount: order.discount,
+    ...(order.promotions?.length ? { promotions: order.promotions } : {}),
     offline: {
       businessDate: order.businessDate,
       createdAt: order.createdAt,

@@ -1,3 +1,5 @@
+import type { AppliedPromotion } from './promotions';
+
 export type CustomerType = 'walkin' | 'member' | 'store';
 export type PaymentMethod = 'cash' | 'transfer';
 
@@ -22,6 +24,8 @@ export interface CreateOrderRequest {
   paymentMethod: PaymentMethod;
   customerType: CustomerType;
   discount: number;
+  /** Which promotions made up the discount. For the report; never changes the amount. */
+  promotions?: AppliedPromotion[];
   offline?: OfflineOrderStamp;
 }
 

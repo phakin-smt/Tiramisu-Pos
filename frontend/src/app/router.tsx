@@ -8,6 +8,7 @@ import { StoreGate } from '../features/stores/StoreGate';
 import { AnalyticsPage } from '../features/analytics/AnalyticsPage';
 import { ReportsPage } from '../features/reports/ReportsPage';
 import { StockPage } from '../features/stock/StockPage';
+import { PromotionsPage } from '../features/promotions/PromotionsPage';
 import { ProductsAdminPage } from '../features/products-admin/ProductsAdminPage';
 import { OrdersPage } from '../features/orders/OrdersPage';
 import { SellPage } from '../features/sell/SellPage';
@@ -35,7 +36,7 @@ export function AppRoutes() {
         )}
       >
         <Route index element={<Navigate to="/sell" replace />} />
-        {navigationItems.filter((item) => !['/sell', '/stock', '/orders', '/reports', '/analytics', '/settings'].includes(item.path)).map((item) => (
+        {navigationItems.filter((item) => !['/sell', '/stock', '/orders', '/reports', '/analytics', '/promotions', '/settings'].includes(item.path)).map((item) => (
           <Route
             key={item.path}
             path={item.path.slice(1)}
@@ -47,6 +48,7 @@ export function AppRoutes() {
         <Route path="orders" element={<OrdersPage />} />
         <Route path="reports" element={<ReportsPage />} />
         <Route path="analytics" element={<AnalyticsPage />} />
+        <Route path="promotions" element={<PromotionsPage />} />
         <Route path="settings" element={<ProductsAdminPage />} />
         <Route path="*" element={<Navigate to="/sell" replace />} />
       </Route>

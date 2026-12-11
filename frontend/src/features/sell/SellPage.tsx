@@ -38,6 +38,7 @@ import { useDailySummary } from './useDailySummary';
 import { useIsMobile } from './useIsMobile';
 import { useProductPhotos } from './useProductPhotos';
 import { useProducts } from './useProducts';
+import { usePromotions } from './usePromotions';
 import { usePromptPayQr } from './usePromptPayQr';
 
 const ALL_CATEGORIES = 'ทั้งหมด';
@@ -71,7 +72,8 @@ export function SellPage() {
 
   const categories = useMemo(() => [ALL_CATEGORIES, ...new Set(products.map((product) => product.category))], [products]);
   const filteredProducts = selectedCategory === ALL_CATEGORIES ? products : products.filter((product) => product.category === selectedCategory);
-  const totals = calculateCartTotals(products, cart, discountState, customerType, storeRules);
+  const { promotions, refresh: refreshPromotions } = usePromotions(storeId, cashPaymentOpen || promptPayOpen || checkout.pending);
+  const totals = calculateCartTotals(products, cart, discountState, customerType, storeRules, promotions);
   const totalQuantity = totalCartQuantity(cart);
   const paidQuantity = paidCartQuantity(cart);
   const promptPayQr = usePromptPayQr(promptPayOpen, totals.grandTotal, promptPayLocalMode, storeId ?? undefined);
@@ -187,6 +189,7 @@ export function SellPage() {
       paymentMethod: method,
       customerType,
       discount: totals.discount,
+      ...(totals.promotions.length ? { promotions: totals.promotions } : {}),
     };
     const result = await checkout.submit(payload, cashDetails ? { totals, ...cashDetails } : { totals });
     if (!result) return;
@@ -251,7 +254,7 @@ export function SellPage() {
     {stockReviewCount > 0 && <div className="catalog-storage-warning" role="alert"><strong>{STOCK_REVIEW_HEADING} · {stockReviewCount} รายการ</strong><span>Sync แล้ว แต่สต็อกบนระบบไม่พอ · ไปที่หน้าจัดการสต็อกเพื่อตรวจนับและยืนยัน</span></div>}
     <div className="sell-workspace">
       <section className="sell-catalog" aria-labelledby="catalog-title">
-        <div className="section-heading catalog-heading"><div><h2 id="catalog-title">เมนูของหวาน</h2><span>{products.length} รายการ</span></div><button type="button" className="secondary-button" disabled={productsQuery.loading} onClick={productsQuery.refresh}>{isOnline ? 'รีเฟรชสินค้า' : 'อ่านข้อมูลออฟไลน์อีกครั้ง'}</button></div>
+        <div className="section-heading catalog-heading"><div><h2 id="catalog-title">เมนูของหวาน</h2><span>{products.length} รายการ</span></div><button type="button" className="secondary-button" disabled={productsQuery.loading} onClick={() => { productsQuery.refresh(); refreshPromotions(); }}>{isOnline ? 'รีเฟรชสินค้า' : 'อ่านข้อมูลออฟไลน์อีกครั้ง'}</button></div>
         {productsQuery.isCached && (
           <div className="cached-catalog-status" role="status">
             <strong>{productsQuery.source === 'cache-pending-sync' ? 'ใช้สต็อกในเครื่องระหว่างรอ Sync' : 'ใช้ข้อมูลออฟไลน์ล่าสุด'}</strong>
@@ -271,10 +274,10 @@ export function SellPage() {
               <span>กรุณาเชื่อมต่ออินเทอร์เน็ตและเปิดหน้าขายอย่างน้อย 1 ครั้ง</span>
             </div>
           )}
-          {productsQuery.data && <ProductGrid products={filteredProducts} cart={cart} photos={productPhotos} onAdd={(product) => updateCart(addToCart(cart, product))} />}
+          {productsQuery.data && <ProductGrid products={filteredProducts} cart={cart} photos={productPhotos} promotions={promotions} onAdd={(product) => updateCart(addToCart(cart, product))} />}
         </div>
       </section>
-      <Cart products={products} cart={cart} photos={productPhotos} totals={totals} rules={storeRules} discountState={discountState} totalQuantity={totalQuantity} paidQuantity={paidQuantity} customerType={customerType} paymentMethod={paymentMethod} mobile={mobile} open={cartOpen} cashPaymentDisabled={checkout.pending || cashPaymentOpen || promptPayOpen || (!isOnline && (offlineAuthorization.checking || !offlineAuthorization.authorized))} promptPayDisabled={checkout.pending || cashPaymentOpen || promptPayOpen || (!isOnline && (offlineAuthorization.checking || !offlineAuthorization.authorized))} checkoutUnavailableMessages={!isOnline && !offlineAuthorization.checking && !offlineAuthorization.authorized ? [OFFLINE_AUTHORIZATION_REQUIRED_MESSAGE] : []} holdNotice={holdNotice} onClose={() => setCartOpen(false)} onClear={clearCart} onQuantityChange={(product: CatalogProduct, delta: number) => updateCart(changeQuantity(cart, product, delta))} onGiveawayChange={(productId, delta) => updateCart(changeGiveawayQuantity(cart, productId, delta))} onRemove={(productId) => updateCart(removeFromCart(cart, productId))} onDiscountChange={(value) => { if (!checkout.isLocked()) { setDiscountState(setManualDiscount(parseMoneyInput(value) ?? 0)); setValidationError(''); checkout.clearFeedback(); } }} onCustomerChange={(value) => { if (!checkout.isLocked()) setCustomerType(value); }} onPaymentActivate={activatePayment} onHold={() => setHoldNotice('พักออเดอร์แล้ว · รายการยังอยู่ในตะกร้านี้')} />
+      <Cart products={products} cart={cart} photos={productPhotos} totals={totals} rules={storeRules} promotions={promotions} discountState={discountState} totalQuantity={totalQuantity} paidQuantity={paidQuantity} customerType={customerType} paymentMethod={paymentMethod} mobile={mobile} open={cartOpen} cashPaymentDisabled={checkout.pending || cashPaymentOpen || promptPayOpen || (!isOnline && (offlineAuthorization.checking || !offlineAuthorization.authorized))} promptPayDisabled={checkout.pending || cashPaymentOpen || promptPayOpen || (!isOnline && (offlineAuthorization.checking || !offlineAuthorization.authorized))} checkoutUnavailableMessages={!isOnline && !offlineAuthorization.checking && !offlineAuthorization.authorized ? [OFFLINE_AUTHORIZATION_REQUIRED_MESSAGE] : []} holdNotice={holdNotice} onClose={() => setCartOpen(false)} onClear={clearCart} onQuantityChange={(product: CatalogProduct, delta: number) => updateCart(changeQuantity(cart, product, delta))} onGiveawayChange={(productId, delta) => updateCart(changeGiveawayQuantity(cart, productId, delta))} onRemove={(productId) => updateCart(removeFromCart(cart, productId))} onDiscountChange={(value) => { if (!checkout.isLocked()) { setDiscountState(setManualDiscount(parseMoneyInput(value) ?? 0)); setValidationError(''); checkout.clearFeedback(); } }} onCustomerChange={(value) => { if (!checkout.isLocked()) setCustomerType(value); }} onPaymentActivate={activatePayment} onHold={() => setHoldNotice('พักออเดอร์แล้ว · รายการยังอยู่ในตะกร้านี้')} />
     </div>
     <button type="button" className={`mobile-cart-backdrop${cartOpen ? ' is-open' : ''}`} aria-label="ปิดตะกร้า" tabIndex={cartOpen ? 0 : -1} onClick={() => setCartOpen(false)} />
     <MobileCartBar count={totalQuantity} total={totals.grandTotal} expanded={cartOpen} onOpen={() => setCartOpen(true)} />
